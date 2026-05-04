@@ -1,5 +1,4 @@
 requests
-json
 streamlit
 python-dotenv
 pandas
