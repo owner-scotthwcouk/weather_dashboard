@@ -44,6 +44,34 @@ def get_weather_icon(weather_main, weather_desc=""):
     return "\U0001f324\ufe0f"
 
 
+def build_forecast_map_data(forecast_list, city_name, lat, lon):
+    """Build frame-based map data for the 5-day forecast."""
+    map_rows = []
+    for item in forecast_list[:40]:
+        dt = pd.to_datetime(item["dt"], unit="s")
+        weather_main = item["weather"][0]["main"]
+        weather_desc = item["weather"][0]["description"]
+        temp = item["main"]["temp"]
+
+        map_rows.append(
+            {
+                "City": city_name,
+                "Latitude": lat,
+                "Longitude": lon,
+                "Forecast Time": dt.strftime("%a %d %b %H:%M"),
+                "Temperature (C)": temp,
+                "Humidity (%)": item["main"]["humidity"],
+                "Wind (m/s)": item["wind"]["speed"],
+                "Rain (mm)": item.get("rain", {}).get("3h", 0),
+                "Icon": get_weather_icon(weather_main, weather_desc),
+                "Weather": f"{get_weather_icon(weather_main, weather_desc)} {weather_desc.capitalize()}",
+                "Marker Size": max(temp + 15, 12),
+            }
+        )
+
+    return pd.DataFrame(map_rows)
+
+
 st.title("\U0001f30d Weather Dashboard")
 
 city = st.text_input("Enter a city name:", key="city_input", placeholder="e.g. London, New York, Tokyo...")
@@ -215,6 +243,10 @@ if city.strip():
             else:
                 data = response.json()
                 forecast_list = data["list"]
+                city_meta = data.get("city", {})
+                city_coords = city_meta.get("coord", {})
+                city_lat = city_coords.get("lat")
+                city_lon = city_coords.get("lon")
 
                 daily_forecast = {}
                 for item in forecast_list:
@@ -252,6 +284,50 @@ if city.strip():
 
                 df = pd.DataFrame(forecast_rows)
                 st.dataframe(df, use_container_width=True)
+
+                if city_lat is not None and city_lon is not None:
+                    st.subheader("Animated Forecast Map")
+                    st.caption("Animation steps through each 3-hour forecast period for this city.")
+                    map_df = build_forecast_map_data(forecast_list, city.strip(), city_lat, city_lon)
+                    fig_map = px.scatter_geo(
+                        map_df,
+                        lat="Latitude",
+                        lon="Longitude",
+                        animation_frame="Forecast Time",
+                        size="Marker Size",
+                        color="Temperature (C)",
+                        text="Icon",
+                        hover_name="City",
+                        hover_data={
+                            "Latitude": False,
+                            "Longitude": False,
+                            "Forecast Time": True,
+                            "Temperature (C)": True,
+                            "Humidity (%)": True,
+                            "Wind (m/s)": True,
+                            "Rain (mm)": True,
+                            "Weather": True,
+                            "Marker Size": False,
+                        },
+                        projection="natural earth",
+                        color_continuous_scale="Turbo",
+                        title=f"5-Day Animated Forecast Map for {city.strip()}",
+                    )
+                    fig_map.update_traces(textposition="top center")
+                    fig_map.update_geos(
+                        showcountries=True,
+                        showland=True,
+                        landcolor="#F4F1E8",
+                        showocean=True,
+                        oceancolor="#DCEBFF",
+                        lataxis_range=[city_lat - 8, city_lat + 8],
+                        lonaxis_range=[city_lon - 8, city_lon + 8],
+                    )
+                    fig_map.update_layout(
+                        margin={"l": 0, "r": 0, "t": 48, "b": 0},
+                        height=550,
+                    )
+                    st.plotly_chart(fig_map, use_container_width=True)
 
                 st.subheader("Forecast Charts")
 
